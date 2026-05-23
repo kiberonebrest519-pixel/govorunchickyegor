@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>МЕМНАЯ ПРОБЛЕМА!</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            width: 100%;
+            height: 100%;
+            font-family: 'Impact', 'Arial Black', sans-serif;
+            background-color: #000;
+            user-select: none;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        
+        /* Главное меню */
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            text-align: center;
+            background: radial-gradient(circle, #221133 0%, #05020a 100%);
+            color: white;
+        }
+        h1 {
+            font-size: 70px;
+            color: #ffcc00;
+            text-shadow: 5px 5px 0 #ff0055, -2px -2px 0 #00ffff;
+            margin-bottom: 20px;
+            letter-spacing: 3px;
+            animation: shake 0.5s infinite alternate;
+        }
+        @keyframes shake {
+            0% { transform: skewX(-3deg) scale(1); }
+            100% { transform: skewX(3deg) scale(1.05); }
+        }
+        .btn-meme {
+            padding: 20px 50px;
+            font-size: 35px;
+            font-family: 'Impact', sans-serif;
+            background: linear-gradient(45deg, #ff00ff, #00ffff);
+            color: white;
+            border: 4px solid #fff;
+            border-radius: 15px;
+            cursor: pointer;
+            box-shadow: 0 0 30px #ff00ff;
+            transition: 0.1s ease-in-out;
+            text-shadow: 2px 2px 0 #000;
+        }
+        .btn-meme:hover {
+            transform: scale(1.1) rotate(-2deg);
+            background: linear-gradient(45deg, #00ffff, #ff00ff);
+            box-shadow: 0 0 50px #00ffff;
+        }
+        
+        /* Игровой интерфейс (HUD) */
+        #hud {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: #fff;
+            font-size: 28px;
+            text-shadow: 3px 3px 0 #000, -1px -1px 0 #000;
+            z-index: 10;
+            pointer-events: none;
+            text-align: right;
+        }
+        .hud-line {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 8px 20px;
+            margin-bottom: 8px;
+            border-radius: 8px;
+            border-left: 6px solid #ff0055;
+            min-width: 250px;
+        }
+        #hud-hp { border-left-color: #ff0055; }
+        #hud-ammo { border-left-color: #00ffff; }
+        #hud-kills { border-left-color: #ffcc00; }
+        #hud-location { border-left-color: #00ff66; text-align: center; font-size: 22px; }
+
+        /* Перезарядка по центру */
+        #reload-indicator {
+            position: absolute;
+            top: 40%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ff3300;
+            font-size: 45px;
+            text-shadow: 3px 3px 0 #000;
+            display: none;
+            z-index: 10;
+            font-weight: bold;
+            animation: blink 0.5s infinite alternate;
+        }
+        @keyframes blink {
+            0% { opacity: 0.3; }
+            100% { opacity: 1; }
+        }
+
+        /* Прицел */
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 16px;
+            height: 16px;
+            border: 3px solid #00ff00;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* Экран Смерти */
+        #gameover-screen {
+            display: none;
+            background: rgba(50, 0, 0, 0.95);
+        }
+
+        /* Оружие */
+        #weapon-hand {
+            position: absolute;
+            bottom: 0;
+            right: 15%;
+            width: 380px;
+            height: auto;
+            pointer-events: none;
+            z-index: 5;
+            transform-origin: bottom right;
+            transition: transform 0.05s;
+        }
+        .shooting {
+            animation: recoil 0.1s ease-in-out infinite alternate;
+        }
+        @keyframes recoil {
+            0% { transform: translate(0, 0) scale(1); }
+            100% { transform: translate(10px, 15px) scale(0.95) rotate(2deg); }
+        }
+        
+        /* Вспышка урона */
+        #damage-flash {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255, 0, 0, 0.4);
+            opacity: 0;
+            pointer-events: none;
+            z-index: 9;
+            transition: opacity 0.1s;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="damage-flash"></div>
+    <div id="crosshair"></div>
+    <div id="reload-indicator">ПЕРЕЗАРЯДКА...</div>
+
+    <div id="hud">
+        <div class="hud-line" id="hud-hp">ЖИЗНЬ: <span id="hp-val">100</span>%</div>
+        <div class="hud-line" id="hud-ammo">ПАТРОНЫ: <span id="ammo-val">20</span> / 20</div>
+        <div class="hud-line" id="hud-kills">УБИТО МЕМОВ: <span id="kills-val">0</span> / <span id="target-val">15</span></div>
+        <div class="hud-line" id="hud-location">ЛОКАЦИЯ: <span id="loc-val">Мрачный Лес</span></div>
+    </div>
+
+    <div id="menu-screen" class="screen">
+        <h1>МЕМНАЯ ПРОБЛЕМА!</h1>
+        <p style="font-size: 20px; max-width: 600px; font-family: sans-serif; margin-bottom: 30px; line-height: 1.4;">
+            На тебя нападают: Троллфейсы, Шайлушаи, Буба, Бен, Мистер Исключительный, Говорящие Егоры, 
+            Бархатные Тяги и кричащие "Я никого не убивал!" арбузы.<br><br>
+            <b>Управление:</b><br>
+            • <b>W, A, S, D</b> — ходить вперед/влево/назад/вправо.<br>
+            • <b>Мышка</b> — обзор на 360° (кликни по экрану для активации).<br>
+            • <b>Левый клик мыши</b> — стрелять из автомата!<br>
+            • Подбирай аптечки (зеленые кубики), чтобы лечить +10 ХП.
+        </p>
+        <button class="btn-meme" id="start-btn">ПОЙТИ ЗА МЕМОЛОГИЕЙ!</button>
+    </div>
+
+    <div id="gameover-screen" class="screen">
+        <h1 style="color: #ff0000; text-shadow: 5px 5px 0 #000;">ТЕБЯ СЪЕЛИ МЕМЫ!</h1>
+        <p id="death-reason" style="font-size: 24px;"></p>
+        <button class="btn-meme" onclick="location.reload()">ПОПРОБОВАТЬ СНОВА</button>
+    </div>
+
+    <svg id="weapon-hand" viewBox="0 0 200 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="80" y="40" width="100" height="15" fill="#222" rx="3"/>
+        <rect x="50" y="45" width="40" height="25" fill="#333" rx="2"/>
+        <rect x="150" y="35" width="45" height="8" fill="#111"/>
+        <circle cx="190" cy="39" r="3" fill="#ff5500" id="muzzle-flash" style="display:none;"/>
+        <rect x="60" y="65" width="12" height="30" fill="#443322" transform="rotate(15 60 65)"/>
+        <rect x="110" y="55" width="15" height="35" fill="#1a1a1a" transform="rotate(-10 110 55)"/>
+    </svg>
+
+    <div id="canvas-container"></div>
+
+    <script>
+        const MEME_URLS = [
+            "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 100 100'><circle cx='50' cy='50' r='45' fill='white' stroke='black' stroke-width='4'/><path d='M25,40 Q35,25 45,40 M55,40 Q65,25 75,40' stroke='black' stroke-width='4' fill='none'/><circle cx='35' cy='38' r='3' fill='black'/><circle cx='65' cy='38' r='3' fill='black'/><path d='M20,60 Q50,90 80,60 Q50,70 20,60' fill='black'/><text x='15' y='20' font-family='Impact' font-size='12' fill='red'>TROLLFACE</text></svg>",
+            "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 100 100'><circle cx='50' cy='50' r='45' fill='cyan' stroke='black' stroke-width='4'/><ellipse cx='35' cy='40' rx='8' ry='12' fill='white' stroke='black'/><ellipse cx='65' cy='40' rx='8' ry='12' fill='white' stroke='black'/><circle cx='35' cy='42' r='4' fill='black'/><circle cx='65' cy='42' r='4' fill='black'/><path d='M30,70 Q50,55 70,70' stroke='black' stroke-width='5' fill='none'/><text x='20' y='22' font-family='Impact' font-size='10' fill='black'>SHAILUSHAI</text></svg>",
+            "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 100 100'><rect width='100' height='100' fill='orange'/><circle cx='30' cy='35' r='10' fill='white'/><circle cx='70' cy='35' r='10' fill='white'/><circle cx='30' cy='35' r='4' fill='black'/><circle cx='70' cy='35' r='4' fill='black'/><path d='M20,65 Q50,95 80,65' stroke='black' stroke-width='6' fill='none'/><text x='10' y='20' font-family='Impact' font-size='14' fill='white'>TYAGI</text></svg>",
+            "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 100 100'><circle cx='50' cy='50' r='45' fill='lime' stroke='black' stroke-width='4'/><path d='M20,35 L40,45 M80,35 L60,45' stroke='black' stroke-width='5'/><circle cx='35' cy='50' r='6' fill='black'/><circle cx='65' cy='50' r='6' fill='black'/><path d='M30,75 L70,75' stroke='black' stroke-width='6'/><text x='30' y='25' font-family='Impact' font-size='15' fill='black'>EGOR</text></svg>",
+            "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 100 100'><circle cx='50' cy='50' r='45' fill='yellow' stroke='brown' stroke-width='4'/><circle cx='35' cy='40' r='12' fill='white' stroke='black'/><circle cx='65' cy='40' r='12' fill='white' stroke='black'/><circle cx='35' cy='40' r='5' fill='blue'/><circle cx='65' cy='40' r='5' fill='blue'/><path d='M40,70 Q50,85 60,70' stroke='black' stroke-width='4' fill='none'/><text x='35' y='20' font-family='Impact' font-size='15' fill='black'>BOOBA</text></svg>",
+            "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 100 100'><circle cx='50' cy='50' r='45' fill='magenta' stroke='black' stroke-width='4'/><path d='M25,30 L45,35 M75,30 L55,35' stroke='black' stroke-width='4'/><text x='30' y='50' font-family='Arial' font-size='16'>👁️ 👁️</text><path d='M35,70 Q50,60 65,70' stroke='black' stroke-width='4' fill='none'/><text x='38' y='90' font-family='Impact' font-size='14' fill='yellow'>BEN?</text></svg>",
+            "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 100 100'><circle cx='50' cy='50' r='45' fill='purple'/><path d='M20,40 L40,40 M60,40 L80,40' stroke='white' stroke-width='6'/><path d='M30,70 L70,70' stroke='white' stroke-width='4'/><text x='5' y='25' font-family='Impact' font-size='12' fill='yellow'>INCREDIBLE</text></svg>",
+            "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 100 100'><ellipse cx='50' cy='55' rx='45' ry='35' fill='green'/><path d='M50,20 Q30,55 50,90 M50,20 Q70,55 50,90' stroke='darkgreen' stroke-width='3' fill='none'/><rect x='15' y='45' width='70' height='20' fill='red'/><text x='18' y='60' font-family='Arial Black' font-size='8' fill='white'>Я НЕ УБИВАЛ!</text></svg>"
+        ];
+
+        let scene, camera, renderer, clock;
+        let player = { hp: 100, ammo: 20, maxAmmo: 20, kills: 0, targetKills: 15, stage: 1, isReloading: false };
+        
+        // Переведено на WASD
+        let keys = { KeyW: false, KeyS: false, KeyA: false, KeyD: false };
+        
+        let pitch = 0, yaw = 0;
+        const sensitivity = 0.0025;
+
+        let enemies = [];
+        let medkits = [];
+        let gameActive = false;
+        let textures = [];
+        
+        let environmentObjects = [];
+        let ambientLight, dirLight;
+
+        function init() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            clock = new THREE.Clock();
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 2, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            container.appendChild(renderer.domElement);
+
+            ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+            scene.add(ambientLight);
+
+            dirLight = new THREE.DirectionalLight(0xfffaed, 0.8);
+            dirLight.position.set(20, 40, 20);
+            scene.add(dirLight);
+
+            const tl = new THREE.TextureLoader();
+            MEME_URLS.forEach(url => {
+                textures.push(tl.load(url));
+            });
+
+            buildLocation("лес");
+
+            window.addEventListener('resize', onWindowResize);
+            
+            window.addEventListener('keydown', (e) => { 
+                if(e.code in keys) {
+                    keys[e.code] = true; 
+                    e.preventDefault();
+                }
+            });
+            window.addEventListener('keyup', (e) => { 
+                if(e.code in keys) keys[e.code] = false; 
+            });
+
+            container.addEventListener('click', () => {
+                if(gameActive) {
+                    container.requestPointerLock();
+                    shoot();
+                }
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (document.pointerLockElement === container && gameActive) {
+                    yaw -= e.movementX * sensitivity;
+                    pitch -= e.movementY * sensitivity;
+                    pitch = Math.max(-Math.PI / 2.3, Math.min(Math.PI / 2.3, pitch));
+                    
+                    const qx = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch);
+                    const qy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+                    camera.quaternion.copy(qy).multiply(qx);
+                }
+            });
+
+            document.getElementById('start-btn').addEventListener('click', startGame);
+        }
+
+        function buildLocation(type) {
+            environmentObjects.forEach(obj => scene.remove(obj));
+            environmentObjects = [];
+
+            if (type === "лес") {
+                scene.background = new THREE.Color(0x3a4f3b);
+                scene.fog = new THREE.FogExp2(0x3a4f3b, 0.04);
+                ambientLight.color.setHex(0xffffff);
+                
+                const groundGeo = new THREE.PlaneGeometry(150, 150);
+                const groundMat = new THREE.MeshStandardMaterial({ color: 0x1e3314, roughness: 0.9 });
+                const ground = new THREE.Mesh(groundGeo, groundMat);
+                ground.rotation.x = -Math.PI / 2;
+                scene.add(ground);
+                environmentObjects.push(ground);
+
+                for (let i = 0; i < 60; i++) {
+                    const trunkGeo = new THREE.CylinderGeometry(0.3, 0.5, 7, 5);
+                    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x422811 });
+                    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+                    
+                    const leavesGeo = new THREE.ConeGeometry(2, 5, 5);
+                    const leavesMat = new THREE.MeshStandardMaterial({ color: 0x142e12 });
+                    const leaves = new THREE.Mesh(leavesGeo, leavesMat);
+                    leaves.position.y = 4.5;
+                    trunk.add(leaves);
+
+                    const rx = (Math.random() - 0.5) * 120;
+                    const rz = (Math.random() - 0.5) * 120;
+                    if (Math.sqrt(rx*rx + rz*rz) > 8) {
+                        trunk.position.set(rx, 3.5, rz);
+                        scene.add(trunk);
+                        environmentObjects.push(trunk);
+                    }
+                }
+            } else if (type === "деревня") {
+                scene.background = new THREE.Color(0x4a5568);
+                scene.fog = new THREE.FogExp2(0x4a5568, 0.03);
+                
+                const groundGeo = new THREE.PlaneGeometry(150, 150);
+                const groundMat = new THREE.MeshStandardMaterial({ color: 0x544338, roughness: 0.9 });
+                const ground = new THREE.Mesh(groundGeo, groundMat);
+                ground.rotation.x = -Math.PI / 2;
+                scene.add(ground);
+                environmentObjects.push(ground);
+
+                for (let i = 0; i < 15; i++) {
+                    const house = new THREE.Group();
+                    
+                    const bodyGeo = new THREE.BoxGeometry(6, 5, 6);
+                    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x825a3a });
+                    const body = new THREE.Mesh(bodyGeo, bodyMat);
+                    body.position.y = 2.5;
+                    house.add(body);
+
+                    const roofGeo = new THREE.ConeGeometry(5, 3, 4);
+                    const roofMat = new THREE.MeshStandardMaterial({ color: 0x6e2626 });
+                    const roof = new THREE.Mesh(roofGeo, roofMat);
+                    roof.position.y = 6.5;
+                    roof.rotation.y = Math.PI / 4;
+                    house.add(roof);
+
+                    const rx = (Math.random() - 0.5) * 100;
+                    const rz = (Math.random() - 0.5) * 100;
+                    if (Math.sqrt(rx*rx + rz*rz) > 12) {
+                        house.position.set(rx, 0, rz);
+                        scene.add(house);
+                        environmentObjects.push(house);
+                    }
+                }
+            }
+        }
+
+        function startGame() {
+            document.getElementById('menu-screen').style.display = 'none';
+            gameActive = true;
+            animate();
+            spawnEnemyLoop();
+            spawnMedkitLoop();
+        }
+
+        function shoot() {
+            if (!gameActive || player.isReloading) return;
+
+            if (player.ammo <= 0) {
+                reloadWeapon();
+                return;
+            }
+
+            player.ammo--;
+            document.getElementById('ammo-val').innerText = player.ammo;
+
+            const gun = document.getElementById('weapon-hand');
+            const flash = document.getElementById('muzzle-flash');
+            gun.classList.add('shooting');
+            flash.style.display = 'block';
+            setTimeout(() => {
+                gun.classList.remove('shooting');
+                flash.style.display = 'none';
+            }, 60);
+
+            const viewDirection = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+            let hitEnemyIdx = -1;
+            let closestDist = Infinity;
+
+            enemies.forEach((enemy, idx) => {
+                const toEnemy = new THREE.Vector3().subVectors(enemy.mesh.position, camera.position);
+                const dist = toEnemy.length();
+                
+                if (dist < 60) { 
+                    toEnemy.normalize();
+                    const angleCos = viewDirection.dot(toEnemy); 
+                    
+                    if (angleCos > 0.993 && dist < closestDist) { 
+                        closestDist = dist;
+                        hitEnemyIdx = idx;
+                    }
+                }
+            });
+
+            if (hitEnemyIdx !== -1) {
+                const hitMesh = enemies[hitEnemyIdx].mesh;
+                scene.remove(hitMesh);
+                enemies.splice(hitEnemyIdx, 1);
+
+                player.kills++;
+                document.getElementById('kills-val').innerText = player.kills;
+
+                if (player.kills >= player.targetKills) {
+                    nextStage();
+                }
+            }
+
+            if (player.ammo <= 0) {
+                reloadWeapon();
+            }
+        }
+
+        function reloadWeapon() {
+            player.isReloading = true;
+            document.getElementById('reload-indicator').style.display = 'block';
+            
+            setTimeout(() => {
+                player.ammo = player.maxAmmo;
+                document.getElementById('ammo-val').innerText = player.ammo;
+                document.getElementById('reload-indicator').style.display = 'none';
+                player.isReloading = false;
+            }, 5000); // Динамичная перезарядка 1.5 сек вместо 5 сек
+        }
+
+        function spawnEnemy() {
+            if (!gameActive) return;
+
+            const randomTex = textures[Math.floor(Math.random() * textures.length)];
+            const mat = new THREE.SpriteMaterial({ map: randomTex });
+            const sprite = new THREE.Sprite(mat);
+            
+            sprite.scale.set(4, 4, 1);
+
+            let x, z;
+            do {
+                x = camera.position.x + (Math.random() - 0.5) * 80;
+                z = camera.position.z + (Math.random() - 0.5) * 80;
+            } while (Math.sqrt((x - camera.position.x)**2 + (z - camera.position.z)**2) < 20);
+
+            sprite.position.set(x, 2.0, z);
+            scene.add(sprite);
+
+            enemies.push({ mesh: sprite, radius: 1.5, speed: 0.08 + Math.random() * 0.05 });
+        }
+
+        function spawnEnemyLoop() {
+            if (!gameActive) return;
+            spawnEnemy();
+            setTimeout(spawnEnemyLoop, Math.max(1000, 2500 - player.stage * 300));
+        }
+
+        function spawnMedkit() {
+            if (!gameActive) return;
+
+            const medkitGroup = new THREE.Group();
+            const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+            const boxMat = new THREE.MeshStandardMaterial({ color: 0x00ff22 });
+            const box = new THREE.Mesh(boxGeo, boxMat);
+            medkitGroup.add(box);
+
+            const crossGeo = new THREE.BoxGeometry(0.7, 0.2, 0.2);
+            const crossMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const c1 = new THREE.Mesh(crossGeo, crossMat);
+            c1.position.z = 0.51;
+            const c2 = c1.clone();
+            c2.rotation.z = Math.PI / 2;
+            medkitGroup.add(c1, c2);
+
+            const x = camera.position.x + (Math.random() - 0.5) * 60;
+            const z = camera.position.z + (Math.random() - 0.5) * 60;
+            medkitGroup.position.set(x, 0.5, z);
+
+            scene.add(medkitGroup);
+            medkits.push({ mesh: medkitGroup, radius: 1.0 });
+        }
+
+        function spawnMedkitLoop() {
+            if (!gameActive) return;
+            if (medkits.length < 5) {
+                spawnMedkit();
+            }
+            setTimeout(spawnMedkitLoop, 6000);
+        }
+
+        function nextStage() {
+            player.stage++;
+            player.targetKills += 15;
+            document.getElementById('target-val').innerText = player.targetKills;
+
+            let currentLocName = "";
+            if (player.stage % 2 === 1) {
+                currentLocName = "Мрачный Лес";
+                buildLocation("лес");
+            } else {
+                currentLocName = "Деревня Мемов";
+                buildLocation("деревня");
+            }
+            document.getElementById('loc-val').innerText = currentLocName;
+
+            enemies.forEach(e => scene.remove(e.mesh));
+            enemies = [];
+            medkits.forEach(m => scene.remove(m.mesh));
+            medkits = [];
+
+            player.hp = Math.min(100, player.hp + 20);
+            document.getElementById('hp-val').innerText = player.hp;
+        }
+
+        function handleMovement() {
+            const moveDir = new THREE.Vector3();
+            
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            forward.y = 0; forward.normalize();
+            
+            const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+            right.y = 0; right.normalize();
+
+            // Обработка WASD клавиш
+            if (keys.KeyW) moveDir.add(forward);
+            if (keys.KeyS) moveDir.add(forward.clone().negate());
+            if (keys.KeyA) moveDir.add(right.clone().negate());
+            if (keys.KeyD) moveDir.add(right);
+
+            if (moveDir.lengthSq() > 0) {
+                moveDir.normalize();
+                camera.position.addScaledVector(moveDir, 0.15);
+            }
+
+            camera.position.x = Math.max(-70, Math.min(70, camera.position.x));
+            camera.position.z = Math.max(-70, Math.min(70, camera.position.z));
+            camera.position.y = 2;
+        }
+
+        function animate() {
+            if (!gameActive) return;
+            requestAnimationFrame(animate);
+
+            handleMovement();
+
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                let enemy = enemies[i];
+                
+                enemy.mesh.lookAt(new THREE.Vector3(camera.position.x, enemy.mesh.position.y, camera.position.z));
+
+                let dir = new THREE.Vector3().subVectors(camera.position, enemy.mesh.position);
+                dir.y = 0; dir.normalize();
+                enemy.mesh.position.addScaledVector(dir, enemy.speed);
+
+                let dist = enemy.mesh.position.distanceTo(camera.position);
+                if (dist < enemy.radius + 0.8) {
+                    player.hp -= 15;
+                    document.getElementById('hp-val').innerText = Math.max(0, player.hp);
+
+                    document.getElementById('damage-flash').style.opacity = '1';
+                    setTimeout(() => document.getElementById('damage-flash').style.opacity = '0', 100);
+
+                    scene.remove(enemy.mesh);
+                    enemies.splice(i, 1);
+
+                    if (player.hp <= 0) {
+                        gameOver();
+                        return;
+                    }
+                }
+            }
+
+            for (let i = medkits.length - 1; i >= 0; i--) {
+                let med = medkits[i];
+                med.mesh.rotation.y += 0.02;
+
+                let dist = med.mesh.position.distanceTo(camera.position);
+                if (dist < med.radius + 1.0) {
+                    player.hp = Math.min(100, player.hp + 10);
+                    document.getElementById('hp-val').innerText = player.hp;
+
+                    scene.remove(med.mesh);
+                    medkits.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function gameOver() {
+            gameActive = false;
+            document.exitPointerLock();
+            document.getElementById('death-reason').innerText = `Вы зачистили локации до уровня ${player.stage}, уничтожив ${player.kills} мемов!`;
+            document.getElementById('gameover-screen').style.display = 'flex';
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
